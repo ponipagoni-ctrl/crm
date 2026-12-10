@@ -1198,6 +1198,12 @@ function mirrorDealsToApp() {
     _mirrorSig[d.id] = sig;
     fs.collection('assignments').doc('deal_' + d.id).set(info, { merge: true }).catch(() => {});
   });
+  // отменённые заказы убираем из приложения, чтобы исполнители не поехали на них
+  state.deals.filter(d => d.date && d.date >= today && d.stage === 'cancelled').forEach(d => {
+    if (_mirrorSig[d.id] === 'cancelled') return;
+    _mirrorSig[d.id] = 'cancelled';
+    fs.collection('assignments').doc('deal_' + d.id).delete().catch(() => {});
+  });
 }
 function scheduleMirror() { if (_mirrorTimer) return; _mirrorTimer = setTimeout(() => { _mirrorTimer = null; mirrorDealsToApp(); }, 1500); }
 

@@ -29,7 +29,7 @@ const CA = process.env.NODE_EXTRA_CA_CERTS || '/root/.ccr/ca-bundle.crt';
 const caOpt = fs.existsSync(CA) ? { ca: fs.readFileSync(CA) } : {};
 
 // личные события — не заказы
-const SKIP = /заряд|массаж|мфц|врач|стоматолог|зубн|маник|педикюр|тренир|спортзал|стрижк|парикмах|баня|сауна|совещан|планёрк|планерк|созвон|вакансии|магнит|стратегическ|день рожден(?!ия (?:доч|сын|реб))/i;
+const SKIP = /заряд|массаж|мфц|врач|стоматолог|зубн|маник|педикюр|тренир|спортзал|стрижк|парикмах|баня|сауна|совещан|планёрк|планерк|созвон|вакансии|магнит|стратегическ|запись трека|вывоз мебели|продать|скачать|каток|концерт|день рожден(?!ия (?:доч|сын|реб))/i;
 
 function req(method, url, body, token) {
   return new Promise((resolve, reject) => {
@@ -172,6 +172,22 @@ async function main() {
     }
   }
   console.log(`предстоящих заказов ${dry ? 'к зеркалированию' : 'зеркалировано в приложение'}: ${upcoming.length}`);
+
+  // Отменённые в CRM заказы убираем из приложения (иначе исполнители поедут на отменённый заказ)
+  const cancelled = deals.filter(d => d.date && d.date >= today && d.stage === 'cancelled');
+  let removed = 0;
+  for (const d of cancelled) {
+    if (dry) { removed++; continue; }
+    try { await req('DELETE', `${BASE}/assignments/deal_${d.id}`, null, token); removed++; } catch (e) { /* уже нет */ }
+  }
+  if (removed) console.log(`отменённых убрано из приложения: ${removed}`);
+
+  // Предупреждение: заказ есть в CRM, а событие из календаря пропало (удалили/перенесли)
+  const evIds = new Set(events.map(e => e.id));
+  const dates = events.map(e => localParts(e.start).date).filter(Boolean).sort();
+  const lo = dates[0] || today, hi = dates[dates.length - 1] || today;
+  const gone = deals.filter(d => d.icsUid && d.date >= today && d.date >= lo && d.date <= hi && d.stage !== 'cancelled' && d.stage !== 'done' && !evIds.has(d.icsUid));
+  for (const d of gone) console.log(`⚠ нет в календаре: ${d.date} ${d.time || ''} ${d.title || ''} (сделка ${d.id})`);
 }
 
 main().catch(e => { console.error('ОШИБКА:', e.message); process.exit(1); });

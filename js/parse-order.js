@@ -16,6 +16,8 @@
     { service: 'cotton', re: /(?:^|[^а-яё])ват(?:а|ы|у|ой)(?![а-яё])|сахарн/i },
     { service: 'magic',  re: /фокус/i },
     { service: 'other',  re: /аниматор|робот|шарик|челлендж|квест/i },
+    // запасной вариант: «Ричмонд дед и сн», «Дед Уралмаш», «Корпорат железнодорожников (Ксюша)»
+    { service: 'dm',     re: /(?:^|[^а-яё])дед(?![а-яё])|корпорат|\((?:ксюша|таня|милана)\)|пара (?:тани|миланы|ксюши)/i },
   ];
 
   // частые русские/СНГ имена (в нижнем регистре)
@@ -123,7 +125,7 @@
   /* Похоже ли событие календаря на заказ? */
   function looksLikeOrder(summary) {
     const p = parseOrderSummary(summary);
-    return p.hasServiceKeyword || (p.phone && p.price > 0) || !!p.phone;
+    return p.hasServiceKeyword || !!p.phone || p.price > 0;
   }
 
   return { parseOrderSummary, looksLikeOrder, extractPhones, detectService };
