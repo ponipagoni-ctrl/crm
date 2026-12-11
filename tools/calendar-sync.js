@@ -6,14 +6,17 @@
  * Запуск:
  *   ROBOT_EMAIL=… ROBOT_PASSWORD=… node tools/calendar-sync.js events.json [--dry]
  *
- * events.json — массив событий календаря: [{id, summary, location, start}],
+ * events.json — массив событий календаря: [{id, summary, location, start, updated}],
  * где start — ISO-время с часовым поясом (как отдаёт Google Calendar).
  * Пароль робота в репозиторий не кладём: он передаётся через окружение.
  *
  * Логика разбора — js/parse-order.js (та же, что в CRM): услуга, телефон,
  * цена, предоплата, имя, повод («девочке 9» → «День рождения дочки»).
  * Новое событие = его id нет среди icsUid сделок. Клиент ищется по телефону.
- * --dry — только показать, что было бы добавлено.
+ * Уже перенесённые будущие заказы обновляются по календарю (дата, время, название,
+ * сумма, адрес), а заказы, чьё событие удалено из календаря, отменяются и
+ * убираются из приложения.
+ * --dry — только показать, что было бы сделано.
  */
 'use strict';
 const fs = require('fs');
@@ -153,6 +156,67 @@ async function main() {
   }
   console.log(`ИТОГО: +${addedDeals} сделок на ${sum} ₽, +${addedClients} клиентов`);
 
+  // ── Обновление уже перенесённых заказов: календарь — источник правды ──
+  // дата/время/название — всегда из календаря; сумма — если в событии есть цена;
+  // адрес — если в событии он есть и отличается (полный адрес из .ics, начинающийся
+  // с адреса события, считаем тем же). Ручные правки CRM без данных в календаре не трогаем.
+  const byUid = new Map(deals.filter(d => d.icsUid).map(d => [d.icsUid, d]));
+  const norm = s => String(s || '').replace(/[\u202a\u202c]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+  let updated = 0;
+  const conflicts = [];
+  for (const e of events) {
+    const d = byUid.get(e.id);
+    if (!d || d.stage === 'cancelled' || !e.summary) continue;
+    const { date, time } = localParts(e.start);
+    if (!date || date < today) continue; // прошлое не переписываем
+    const p = parseOrderSummary(e.summary);
+    const upd = {};
+    if (d.date !== date) upd.date = date;
+    if (time && d.time !== time) upd.time = time;
+    if (p.title && d.title !== p.title) upd.title = p.title;
+    if (p.price > 0 && Number(d.amount) !== p.price) upd.amount = p.price;
+    if (e.summary !== p.title && d.note !== e.summary) upd.note = e.summary;
+    const loc = norm(e.location);
+    if (loc && !norm(d.address).startsWith(loc)) upd.address = e.location.trim();
+    if (!d.clientId && p.phone) {
+      const c = byPhone.get(normPhone(p.phone));
+      if (c) upd.clientId = c.id;
+    }
+    if (!Object.keys(upd).length) continue;
+    // Правим заказ, только если событие меняли ПОСЛЕ последней синхронизации этого заказа.
+    // Иначе расхождение — это ручная правка в CRM: её не затираем, а сообщаем.
+    const evTs = e.updated ? Date.parse(e.updated) : 0;
+    const baseTs = Number(d.calSyncedAt || d.createdAt || 0);
+    if (!(evTs > baseTs)) {
+      const diff = ['date', 'time', 'amount', 'address'].filter(k => k in upd)
+        .map(k => `${k}: CRM «${d[k] ?? ''}» / календарь «${upd[k]}»`);
+      if (diff.length) { conflicts.push(`${d.date} ${d.time || ''} ${d.title}: ${diff.join('; ')}`); }
+      continue;
+    }
+    upd.calSyncedAt = Date.now();
+    const mask = Object.keys(upd).map(k => 'updateMask.fieldPaths=' + k).join('&');
+    if (!dry) await req('PATCH', `${BASE}/deals/${d.id}?${mask}`, { fields: Object.fromEntries(Object.entries(upd).map(([k, v]) => [k, enc(v)])) }, token);
+    Object.assign(d, upd); updated++;
+    console.log(`${dry ? '[dry] ' : ''}~ ${date} ${time} ${d.title}: ${Object.keys(upd).filter(k => k !== 'calSyncedAt').join(', ')}`);
+  }
+  if (updated) console.log(`обновлено заказов из календаря: ${updated}`);
+  for (const c of conflicts) console.log(`⚠ расходится с календарём (в CRM правили вручную?): ${c}`);
+
+  // ── Событие удалено из календаря → заказ отменяется (только будущие, только при полном списке) ──
+  const evIds = new Set(events.map(e => e.id));
+  const evDates = events.map(e => localParts(e.start).date).filter(Boolean).sort();
+  const lo = evDates[0] || today, hi = evDates[evDates.length - 1] || today;
+  const gone = deals.filter(d => d.icsUid && d.date >= today && d.date >= lo && d.date <= hi && d.stage !== 'cancelled' && d.stage !== 'done' && !evIds.has(d.icsUid));
+  if (events.length >= 20) {
+    for (const d of gone) {
+      if (!dry) await req('PATCH', `${BASE}/deals/${d.id}?updateMask.fieldPaths=stage`, { fields: { stage: enc('cancelled') } }, token);
+      d.stage = 'cancelled';
+      console.log(`${dry ? '[dry] ' : ''}✕ отменён (нет в календаре): ${d.date} ${d.time || ''} ${d.title || ''}`);
+    }
+  } else if (gone.length) {
+    console.log(`⚠ событий мало (${events.length}) — отмену пропавших (${gone.length}) не делаю`);
+  }
+
   // ── Зеркало ближайших заказов в «Аниматор Про» (только инфо о заказе, merge) ──
   const cById = new Map(clients.map(c => [c.id, c]));
   const upcoming = deals.filter(d => d.date && d.date >= today && d.stage !== 'cancelled');
@@ -182,12 +246,6 @@ async function main() {
   }
   if (removed) console.log(`отменённых убрано из приложения: ${removed}`);
 
-  // Предупреждение: заказ есть в CRM, а событие из календаря пропало (удалили/перенесли)
-  const evIds = new Set(events.map(e => e.id));
-  const dates = events.map(e => localParts(e.start).date).filter(Boolean).sort();
-  const lo = dates[0] || today, hi = dates[dates.length - 1] || today;
-  const gone = deals.filter(d => d.icsUid && d.date >= today && d.date >= lo && d.date <= hi && d.stage !== 'cancelled' && d.stage !== 'done' && !evIds.has(d.icsUid));
-  for (const d of gone) console.log(`⚠ нет в календаре: ${d.date} ${d.time || ''} ${d.title || ''} (сделка ${d.id})`);
 }
 
 main().catch(e => { console.error('ОШИБКА:', e.message); process.exit(1); });
