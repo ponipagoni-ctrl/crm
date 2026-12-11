@@ -181,7 +181,8 @@ async function main() {
     if (p.price > 0 && Number(d.amount) !== p.price) upd.amount = p.price;
     if (e.summary !== p.title && d.note !== e.summary) upd.note = e.summary;
     const loc = norm(e.location);
-    if (loc && !norm(d.address).startsWith(loc)) upd.address = e.location.trim();
+    const cur = norm(d.address);
+    if (loc && !cur.startsWith(loc) && !(cur && loc.startsWith(cur))) upd.address = e.location.trim();
     if (!d.clientId && p.phone) {
       const c = byPhone.get(normPhone(p.phone));
       if (c) upd.clientId = c.id;
