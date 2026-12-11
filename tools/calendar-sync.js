@@ -31,6 +31,10 @@ const BASE = `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/
 const CA = process.env.NODE_EXTRA_CA_CERTS || '/root/.ccr/ca-bundle.crt';
 const caOpt = fs.existsSync(CA) ? { ca: fs.readFileSync(CA) } : {};
 
+// QUIET=1 — без названий/телефонов/адресов в логе (для публичных журналов GitHub Actions)
+const QUIET = !!process.env.QUIET;
+const say = (...a) => { if (!QUIET) console.log(...a); };
+
 // личные события — не заказы
 const SKIP = /заряд|массаж|мфц|врач|стоматолог|зубн|маник|педикюр|тренир|спортзал|стрижк|парикмах|баня|сауна|совещан|планёрк|планерк|созвон|вакансии|магнит|стратегическ|запись трека|вывоз мебели|продать|скачать|каток|концерт|день рожден(?!ия (?:доч|сын|реб))/i;
 
@@ -152,7 +156,7 @@ async function main() {
     if (!dry) await req('PATCH', `${BASE}/deals/${id}`, { fields: Object.fromEntries(Object.entries(deal).map(([k, v]) => [k, enc(v)])) }, token);
     deals.push({ id, ...deal });
     addedDeals++; sum += deal.amount;
-    console.log(`${dry ? '[dry] ' : ''}+ ${date} ${time} ${p.service} ${deal.amount}₽ ${p.title}`);
+    say(`${dry ? '[dry] ' : ''}+ ${date} ${time} ${p.service} ${deal.amount}₽ ${p.title}`);
   }
   console.log(`ИТОГО: +${addedDeals} сделок на ${sum} ₽, +${addedClients} клиентов`);
 
@@ -197,10 +201,11 @@ async function main() {
     const mask = Object.keys(upd).map(k => 'updateMask.fieldPaths=' + k).join('&');
     if (!dry) await req('PATCH', `${BASE}/deals/${d.id}?${mask}`, { fields: Object.fromEntries(Object.entries(upd).map(([k, v]) => [k, enc(v)])) }, token);
     Object.assign(d, upd); updated++;
-    console.log(`${dry ? '[dry] ' : ''}~ ${date} ${time} ${d.title}: ${Object.keys(upd).filter(k => k !== 'calSyncedAt').join(', ')}`);
+    say(`${dry ? '[dry] ' : ''}~ ${date} ${time} ${d.title}: ${Object.keys(upd).filter(k => k !== 'calSyncedAt').join(', ')}`);
   }
   if (updated) console.log(`обновлено заказов из календаря: ${updated}`);
-  for (const c of conflicts) console.log(`⚠ расходится с календарём (в CRM правили вручную?): ${c}`);
+  if (conflicts.length) console.log(`расхождений календаря с ручными правками CRM: ${conflicts.length}`);
+  for (const c of conflicts) say(`⚠ расходится с календарём (в CRM правили вручную?): ${c}`);
 
   // ── Событие удалено из календаря → заказ отменяется (только будущие, только при полном списке) ──
   const evIds = new Set(events.map(e => e.id));
@@ -208,10 +213,11 @@ async function main() {
   const lo = evDates[0] || today, hi = evDates[evDates.length - 1] || today;
   const gone = deals.filter(d => d.icsUid && d.date >= today && d.date >= lo && d.date <= hi && d.stage !== 'cancelled' && d.stage !== 'done' && !evIds.has(d.icsUid));
   if (events.length >= 20) {
+    if (gone.length) console.log(`отменено (событие удалено из календаря): ${gone.length}`);
     for (const d of gone) {
       if (!dry) await req('PATCH', `${BASE}/deals/${d.id}?updateMask.fieldPaths=stage`, { fields: { stage: enc('cancelled') } }, token);
       d.stage = 'cancelled';
-      console.log(`${dry ? '[dry] ' : ''}✕ отменён (нет в календаре): ${d.date} ${d.time || ''} ${d.title || ''}`);
+      say(`${dry ? '[dry] ' : ''}✕ отменён (нет в календаре): ${d.date} ${d.time || ''} ${d.title || ''}`);
     }
   } else if (gone.length) {
     console.log(`⚠ событий мало (${events.length}) — отмену пропавших (${gone.length}) не делаю`);

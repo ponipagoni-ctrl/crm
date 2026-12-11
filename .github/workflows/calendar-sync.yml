@@ -1,0 +1,59 @@
+name: Calendar → CRM → Аниматор Про
+
+# Каждые 15 минут: читаем Google Календарь по секретной ссылке iCal,
+# добавляем/обновляем/отменяем заказы в CRM и переносим их в «Аниматор Про».
+# Секреты репозитория:
+#   GCAL_ICS_URL       — «Секретный адрес в формате iCal» календаря
+#   CRM_ROBOT_PASSWORD — пароль робота ponipagoni+crmrobot@gmail.com
+# Репозиторий публичный: в журнал пишутся только числа (QUIET=1),
+# без названий заказов, телефонов и адресов.
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [claude/crm-system-clients-doqqv9]
+    paths:
+      - '.github/workflows/calendar-sync.yml'
+      - 'tools/calendar-sync.js'
+      - 'tools/ics-to-events.js'
+      - 'js/parse-order.js'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: calendar-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Check secrets
+        id: chk
+        env:
+          ICS: ${{ secrets.GCAL_ICS_URL }}
+          PW: ${{ secrets.CRM_ROBOT_PASSWORD }}
+        run: |
+          if [ -z "$ICS" ] || [ -z "$PW" ]; then
+            echo "Нет секретов GCAL_ICS_URL / CRM_ROBOT_PASSWORD — пропускаю"; echo "ok=false" >> "$GITHUB_OUTPUT"
+          else echo "ok=true" >> "$GITHUB_OUTPUT"; fi
+      - name: Calendar → events.json
+        if: steps.chk.outputs.ok == 'true'
+        env:
+          GCAL_ICS_URL: ${{ secrets.GCAL_ICS_URL }}
+        run: node tools/ics-to-events.js "$RUNNER_TEMP/events.json"
+      - name: Sync CRM + Аниматор Про
+        if: steps.chk.outputs.ok == 'true'
+        env:
+          ROBOT_EMAIL: ponipagoni+crmrobot@gmail.com
+          ROBOT_PASSWORD: ${{ secrets.CRM_ROBOT_PASSWORD }}
+          QUIET: '1'
+        run: node tools/calendar-sync.js "$RUNNER_TEMP/events.json"
