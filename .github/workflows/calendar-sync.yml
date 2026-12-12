@@ -11,9 +11,8 @@ name: Calendar → CRM → Аниматор Про
 # Лимит бесплатного Firestore — 50 000 чтений в сутки; один запуск читает ~100 документов.
 
 on:
-  # расписание временно выключено до сброса суточного лимита Firestore (12.12, 13:00 Екб)
-  # schedule:
-  #   - cron: '7,37 * * * *'
+  schedule:
+    - cron: '7,37 * * * *'
   workflow_dispatch:
 
 permissions:

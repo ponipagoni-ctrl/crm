@@ -225,13 +225,9 @@ async function main() {
     upd.calSyncedAt = Date.now();
     const mask = Object.keys(upd).map(k => 'updateMask.fieldPaths=' + k).join('&');
     if (!dry) await req('PATCH', `${BASE}/deals/${d.id}?${mask}`, { fields: Object.fromEntries(Object.entries(upd).map(([k, v]) => [k, enc(v)])) }, token);
-    const before = Object.fromEntries(Object.keys(upd).map(k => [k, d[k]]));
     Object.assign(d, upd); updated++;
     say(`${dry ? '[dry] ' : ''}~ ${date} ${time} ${d.title}: ${Object.keys(upd).filter(k => k !== 'calSyncedAt').join(', ')}`);
-    if (QUIET) {
-      const h = v => require('crypto').createHash('md5').update(String(v ?? '')).digest('hex').slice(0, 6);
-      console.log(`~ сделка ${d.id}: ${Object.keys(upd).filter(k => k !== 'calSyncedAt').map(k => `${k} ${h(before[k])}(${String(before[k] ?? '').length})→${h(upd[k])}(${String(upd[k] ?? '').length})`).join(', ')}`);
-    }
+    if (QUIET) console.log(`~ сделка ${d.id}: ${Object.keys(upd).filter(k => k !== 'calSyncedAt').join(', ')}`);
   }
   if (updated) console.log(`обновлено заказов из календаря: ${updated}`);
 
