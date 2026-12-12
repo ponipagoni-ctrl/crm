@@ -111,19 +111,43 @@ async function main() {
   const auth = await req('POST', `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${API_KEY}`, { email, password, returnSecureToken: true });
   const token = auth.idToken;
 
-  let deals, clients;
+  // Бесплатный тариф Firestore — 50 000 чтений в сутки. Поэтому НЕ выгружаем всю базу:
+  // читаем только сделки событий из окна (по icsUid, пачками по 30) и будущие сделки,
+  // а клиентов — всех лишь тогда, когда есть новый заказ с телефоном.
+  const today = new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10);
+  const docObj = d => ({ id: d.name.split('/').pop(), ...Object.fromEntries(Object.entries(d.fields || {}).map(([k, v]) => [k, dec(v)])) });
+  const query = async sq => ((await req('POST', `${BASE}:runQuery`, { structuredQuery: sq }, token)) || []).filter(x => x.document).map(x => docObj(x.document));
+  const dealMap = new Map();
+  let clients = [];
   try {
-    [deals, clients] = await Promise.all([listAll('deals', token), listAll('clients', token)]);
+    const ids = [...new Set(events.map(e => e.id).filter(Boolean))];
+    for (let i = 0; i < ids.length; i += 30) {
+      const part = await query({ from: [{ collectionId: 'deals' }], where: { fieldFilter: { field: { fieldPath: 'icsUid' }, op: 'IN', value: { arrayValue: { values: ids.slice(i, i + 30).map(enc) } } } } });
+      for (const d of part) dealMap.set(d.id, d);
+    }
+    const future = await query({ from: [{ collectionId: 'deals' }], where: { fieldFilter: { field: { fieldPath: 'date' }, op: 'GREATER_THAN_OR_EQUAL', value: enc(today) } } });
+    for (const d of future) dealMap.set(d.id, d);
   } catch (e) {
     if (/PERMISSION_DENIED|403/.test(e.message)) { console.log('PERMISSION_DENIED: робот не одобрен в CRM (Настройки → Команда)'); return; }
     throw e;
   }
+  const deals = [...dealMap.values()];
   const known = new Set(deals.map(d => d.icsUid).filter(Boolean));
+  const isNewOrder = e => e.id && e.summary && !known.has(e.id) && !SKIP.test(e.summary) && looksLikeOrder(e.summary);
+  if (events.some(e => isNewOrder(e) && parseOrderSummary(e.summary).phone)) {
+    clients = await listAll('clients', token); // нужен поиск клиента по телефону
+  } else {
+    // для заметок в приложении — только клиенты будущих заказов
+    const cids = [...new Set(deals.filter(d => d.date >= today && d.clientId).map(d => d.clientId))];
+    for (let i = 0; i < cids.length; i += 100) {
+      const r = await req('POST', `${BASE}:batchGet`, { documents: cids.slice(i, i + 100).map(id => `projects/${PROJECT}/databases/(default)/documents/clients/${id}`) }, token);
+      for (const x of r || []) if (x.found) clients.push(docObj(x.found));
+    }
+  }
   const byPhone = new Map(clients.filter(c => c.phone).map(c => [normPhone(c.phone), c]));
-  console.log(`база: сделок с uid ${known.size} | клиентов с тел. ${byPhone.size}`);
+  console.log(`прочитано: сделок ${deals.length}, клиентов ${clients.length}`);
 
-  const today = new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10);
-  const fresh = events.filter(e => e.id && e.summary && !known.has(e.id) && !SKIP.test(e.summary) && looksLikeOrder(e.summary));
+  const fresh = events.filter(isNewOrder);
   console.log('новых кандидатов:', fresh.length);
   let addedDeals = 0, addedClients = 0, sum = 0;
 

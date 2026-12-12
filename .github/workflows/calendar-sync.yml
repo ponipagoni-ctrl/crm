@@ -1,6 +1,6 @@
 name: Calendar → CRM → Аниматор Про
 
-# Каждые 15 минут: читаем Google Календарь по секретной ссылке iCal,
+# Каждые 30 минут: читаем Google Календарь по секретной ссылке iCal,
 # добавляем/обновляем/отменяем заказы в CRM и переносим их в «Аниматор Про».
 # Секреты репозитория:
 #   GCAL_ICS_URL       — «Секретный адрес в формате iCal» календаря
@@ -8,17 +8,13 @@ name: Calendar → CRM → Аниматор Про
 # Репозиторий публичный: в журнал пишутся только числа (QUIET=1),
 # без названий заказов, телефонов и адресов.
 
+# Лимит бесплатного Firestore — 50 000 чтений в сутки; один запуск читает ~100 документов.
+
 on:
-  schedule:
-    - cron: '*/15 * * * *'
+  # расписание временно выключено до сброса суточного лимита Firestore (12.12, 13:00 Екб)
+  # schedule:
+  #   - cron: '7,37 * * * *'
   workflow_dispatch:
-  push:
-    branches: [claude/crm-system-clients-doqqv9]
-    paths:
-      - '.github/workflows/calendar-sync.yml'
-      - 'tools/calendar-sync.js'
-      - 'tools/ics-to-events.js'
-      - 'js/parse-order.js'
 
 permissions:
   contents: read
