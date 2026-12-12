@@ -208,12 +208,15 @@ async function main() {
     if (d.date !== date) upd.date = date;
     if (time && d.time !== time) upd.time = time;
     const same = (x, y) => norm(x).normalize('NFC') === norm(y).normalize('NFC');
-    if (p.title && !same(d.title, p.title)) upd.title = p.title;
+    // текст (название/описание/адрес) переносим, только если событие правили после
+    // прошлой синхронизации этого заказа — иначе мелкие различия форматов гоняют запись туда-сюда
+    const edited = (e.updated ? Date.parse(e.updated) : Infinity) > Number(d.calSyncedAt || 0);
+    if (edited && p.title && !same(d.title, p.title)) upd.title = p.title;
     if (p.price > 0 && Number(d.amount) !== p.price) upd.amount = p.price;
-    if (!same(e.summary, p.title) && !same(d.note, e.summary)) upd.note = e.summary;
+    if (edited && !same(e.summary, p.title) && !same(d.note, e.summary)) upd.note = e.summary;
     const loc = norm(e.location);
     const cur = norm(d.address);
-    if (loc && !cur.startsWith(loc) && !(cur && loc.startsWith(cur))) upd.address = e.location.trim();
+    if (edited && loc && !cur.startsWith(loc) && !(cur && loc.startsWith(cur))) upd.address = e.location.trim();
     if (!d.clientId && p.phone) {
       const c = byPhone.get(normPhone(p.phone));
       if (c) upd.clientId = c.id;
