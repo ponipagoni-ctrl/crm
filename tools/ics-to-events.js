@@ -95,6 +95,8 @@ async function main() {
   const text = await get(url);
   if (!/BEGIN:VCALENDAR/.test(text)) throw new Error('по ссылке не календарь iCal');
   const events = parseIcs(text);
+  const dup = events.length - new Set(events.map(e => e.id)).size;
+  if (dup) console.log('повторяющихся событий (один id):', dup);
   fs.writeFileSync(outFile, JSON.stringify(events));
   console.log('событий в окне −14…+60 дней:', events.length);
 }

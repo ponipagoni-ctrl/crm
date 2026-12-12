@@ -107,7 +107,14 @@ async function main() {
   if (!file || !email || !password) {
     console.error('Нужно: ROBOT_EMAIL, ROBOT_PASSWORD и путь к events.json'); process.exit(2);
   }
-  const events = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const events = (() => {
+    const m = new Map();
+    for (const e of JSON.parse(fs.readFileSync(file, 'utf8'))) {
+      const prev = m.get(e.id);
+      if (!prev || String(e.updated || '') >= String(prev.updated || '')) m.set(e.id, e);
+    }
+    return [...m.values()];
+  })();
   const auth = await req('POST', `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${API_KEY}`, { email, password, returnSecureToken: true });
   const token = auth.idToken;
 
@@ -200,9 +207,10 @@ async function main() {
     const upd = {};
     if (d.date !== date) upd.date = date;
     if (time && d.time !== time) upd.time = time;
-    if (p.title && d.title !== p.title) upd.title = p.title;
+    const same = (x, y) => norm(x).normalize('NFC') === norm(y).normalize('NFC');
+    if (p.title && !same(d.title, p.title)) upd.title = p.title;
     if (p.price > 0 && Number(d.amount) !== p.price) upd.amount = p.price;
-    if (e.summary !== p.title && d.note !== e.summary) upd.note = e.summary;
+    if (!same(e.summary, p.title) && !same(d.note, e.summary)) upd.note = e.summary;
     const loc = norm(e.location);
     const cur = norm(d.address);
     if (loc && !cur.startsWith(loc) && !(cur && loc.startsWith(cur))) upd.address = e.location.trim();
@@ -216,7 +224,10 @@ async function main() {
     if (!dry) await req('PATCH', `${BASE}/deals/${d.id}?${mask}`, { fields: Object.fromEntries(Object.entries(upd).map(([k, v]) => [k, enc(v)])) }, token);
     Object.assign(d, upd); updated++;
     say(`${dry ? '[dry] ' : ''}~ ${date} ${time} ${d.title}: ${Object.keys(upd).filter(k => k !== 'calSyncedAt').join(', ')}`);
-    if (QUIET) console.log(`~ сделка ${d.id}: ${Object.keys(upd).filter(k => k !== 'calSyncedAt').join(', ')}`);
+    if (QUIET) {
+      const h = v => require('crypto').createHash('md5').update(String(v ?? '')).digest('hex').slice(0, 6);
+      console.log(`~ сделка ${d.id}: ${Object.keys(upd).filter(k => k !== 'calSyncedAt').map(k => `${k} ${h(d[k])}→${h(upd[k])}`).join(', ')}`);
+    }
   }
   if (updated) console.log(`обновлено заказов из календаря: ${updated}`);
 
