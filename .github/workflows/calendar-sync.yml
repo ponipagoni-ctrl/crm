@@ -1,22 +1,28 @@
 name: Calendar → CRM → Аниматор Про
 
-# Каждые 30 минут: читаем Google Календарь по секретной ссылке iCal,
+# Синхронизация каждые 15 минут: читаем Google Календарь по секретной ссылке iCal,
 # добавляем/обновляем/отменяем заказы в CRM и переносим их в «Аниматор Про».
+#
+# Расписание GitHub (cron) срабатывает нерегулярно — бывают пропуски по многу часов.
+# Поэтому один запуск работает ~5 ч 45 мин и синхронизирует каждые 15 минут, а в
+# конце сам запускает следующий (workflow_dispatch). Cron раз в 3 часа — запасной
+# «стартер», если цепочка оборвалась. Одновременно идёт только один запуск.
+#
 # Секреты репозитория:
 #   GCAL_ICS_URL       — «Секретный адрес в формате iCal» календаря
 #   CRM_ROBOT_PASSWORD — пароль робота ponipagoni+crmrobot@gmail.com
 # Репозиторий публичный: в журнал пишутся только числа (QUIET=1),
 # без названий заказов, телефонов и адресов.
-
-# Лимит бесплатного Firestore — 50 000 чтений в сутки; один запуск читает ~100 документов.
+# Лимит бесплатного Firestore — 50 000 чтений в сутки; один цикл читает ~70 документов.
 
 on:
   schedule:
-    - cron: '7,37 * * * *'
+    - cron: '7 */3 * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: write   # чтобы в конце запустить следующий запуск
 
 concurrency:
   group: calendar-sync
@@ -25,7 +31,7 @@ concurrency:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 355
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -40,15 +46,27 @@ jobs:
           if [ -z "$ICS" ] || [ -z "$PW" ]; then
             echo "Нет секретов GCAL_ICS_URL / CRM_ROBOT_PASSWORD — пропускаю"; echo "ok=false" >> "$GITHUB_OUTPUT"
           else echo "ok=true" >> "$GITHUB_OUTPUT"; fi
-      - name: Calendar → events.json
+      - name: Sync every 15 min (~5h45m)
         if: steps.chk.outputs.ok == 'true'
         env:
           GCAL_ICS_URL: ${{ secrets.GCAL_ICS_URL }}
-        run: node tools/ics-to-events.js "$RUNNER_TEMP/events.json"
-      - name: Sync CRM + Аниматор Про
-        if: steps.chk.outputs.ok == 'true'
-        env:
           ROBOT_EMAIL: ponipagoni+crmrobot@gmail.com
           ROBOT_PASSWORD: ${{ secrets.CRM_ROBOT_PASSWORD }}
           QUIET: '1'
-        run: node tools/calendar-sync.js "$RUNNER_TEMP/events.json"
+        run: |
+          end=$((SECONDS + 20700))
+          while :; do
+            echo "=== $(date -u +%H:%M) UTC"
+            if node tools/ics-to-events.js "$RUNNER_TEMP/events.json"; then
+              node tools/calendar-sync.js "$RUNNER_TEMP/events.json" || echo "⚠ синхронизация с ошибкой"
+            else
+              echo "⚠ календарь не прочитан"
+            fi
+            [ $((SECONDS + 900)) -ge $end ] && break
+            sleep 900
+          done
+      - name: Start next run
+        if: always() && steps.chk.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run calendar-sync.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
