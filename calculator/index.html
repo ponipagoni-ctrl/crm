@@ -498,7 +498,7 @@ try { if (localStorage.getItem('cookieConsent') === 'yes') loadMetrika(); } catc
 
       <div class="pair-card" onclick="pickPair('p1',this)" data-tier="standard">
         <div class="pair-photo">
-          <img src="photos/pair1.jpg" alt="Пара 1 — Дед Мороз и Снегурочка в костюмах">
+          <img src="photos/pair1-main.jpg" alt="Пара 1 — Дед Мороз и Снегурочка у ёлки">
           <button type="button" class="zoom-btn" data-gallery="p1" onclick="openGallery(event,'p1')">📷 Фото</button>
         </div>
         <div class="pair-title">Пара 1</div>
@@ -1155,7 +1155,7 @@ function showToast(text) {
    в список. Видео Пары 2 — файл calculator/video/…, путь в поле video
    (кнопка «▶ Видео костюмов» появится на карточке сама). */
 const PAIR_MEDIA = {
-  p1: { photos: ['photos/pair1.jpg', 'photos/pair1-2.jpg', 'photos/pair1-3.jpg', 'photos/pair1-4.jpg'] },
+  p1: { photos: ['photos/pair1-main.jpg', 'photos/pair1.jpg', 'photos/pair1-2.jpg', 'photos/pair1-3.jpg', 'photos/pair1-4.jpg'] },
   p2: { photos: ['photos/pair2-1.jpg', 'photos/pair2-2.jpg', 'photos/pair2-3.jpg', 'photos/pair2.jpg?v=3'], video: 'video/pair2.mp4', webm: 'video/pair2.webm', poster: 'video/pair2-poster.jpg' }
 };
 const GAL = { list: [], i: 0 };
