@@ -508,8 +508,8 @@ try { if (localStorage.getItem('cookieConsent') === 'yes') loadMetrika(); } catc
 
       <div class="pair-card" onclick="pickPair('p2',this)" data-tier="vip">
         <div class="pair-photo">
-          <img src="photos/pair2.jpg?v=3" alt="Пара 2 — Дед Мороз и Снегурочка в костюмах">
-          <button type="button" class="zoom-btn" data-gallery="p2" onclick="openGallery(event,'p2')">🔍 Увеличить</button>
+          <img src="photos/pair2-1.jpg" alt="Пара 2 — Дед Мороз в премиум-костюме" style="object-position:50% 18%">
+          <button type="button" class="zoom-btn" data-gallery="p2" onclick="openGallery(event,'p2')">📷 Фото</button>
         </div>
         <div class="pair-title">Пара 2</div>
         <div class="pair-desc">Премиум-костюмы · Дед Мороз с 15-летним опытом</div>
@@ -1156,7 +1156,7 @@ function showToast(text) {
    (кнопка «▶ Видео костюмов» появится на карточке сама). */
 const PAIR_MEDIA = {
   p1: { photos: ['photos/pair1.jpg', 'photos/pair1-2.jpg', 'photos/pair1-3.jpg', 'photos/pair1-4.jpg'] },
-  p2: { photos: ['photos/pair2.jpg?v=3'], video: 'video/pair2.mp4', webm: 'video/pair2.webm', poster: 'video/pair2-poster.jpg' }
+  p2: { photos: ['photos/pair2-1.jpg', 'photos/pair2-2.jpg', 'photos/pair2-3.jpg', 'photos/pair2.jpg?v=3'], video: 'video/pair2.mp4', webm: 'video/pair2.webm', poster: 'video/pair2-poster.jpg' }
 };
 const GAL = { list: [], i: 0 };
 const lbEl = id => document.getElementById(id);
